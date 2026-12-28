@@ -1,0 +1,71 @@
+# Agent Loop 閉環政策（去識別通用版）
+# 與 RULES.md 同步維護；衝突時停工回報。
+version: 1
+rules_file: RULES.md
+
+required_files:
+  - RULES.md
+  - guard.py
+  - session_start.py
+  - inject_rules.py
+  - queue_lock.py
+  - policy.yaml
+  - preflight.py
+
+work_order:
+  required_fields:
+    - id
+    - title
+    - owner
+    - verifier
+    - deadline
+    - scope_in
+    - scope_out
+    - acceptance_criteria
+    - budget
+    - evidence_required
+    - stop_conditions
+    - handoff_to
+  owner_must_differ_from_verifier: true
+  deadline_requires_timezone: true
+  placeholder_forbidden: true
+
+budget:
+  max_attempts: 3
+  max_minutes: 120
+  max_cost: 0
+  same_error_switch_after: 2
+
+loop:
+  steps: [PLAN, ACT, OBSERVE, VERIFY]
+  evidence_required: true
+  closure_hook_items: 7
+  close_requires_verifier: true
+
+queue_lock:
+  lock_file: .agent-loop.lock.json
+  ttl_minutes: 120
+  takeover_only_after_expiry: true
+  release_on: [close, stop, escalate]
+
+deidentification:
+  scan_before_publish: true
+  forbid:
+    - email
+    - phone
+    - national_id
+    - home_absolute_path
+    - private_ip
+    - secret_token
+    - private_key
+    - password_assignment
+  examples_use_placeholders: true
+
+stop_conditions:
+  - budget_exhausted
+  - deadline_passed
+  - permission_missing
+  - secret_or_pii_required
+  - contradictory_evidence
+  - external_state_unknown
+  - irreversible_impact_possible
