@@ -32,7 +32,7 @@ flowchart TD
 | **READ_OK** | agent 已讀完規則的確認訊號 | `RULES.md` | 讀 `RULES.md` → 回覆 `READ_OK` | 未回 `READ_OK` 前不得執行任務 |
 | **RULES** | 唯一規則來源（single source of truth） | `RULES.md` | 規則本文 → 所有 session 共用 | 各 session 自行發明規則、互相矛盾 |
 | **guard** | 執行期守門員：必填、禁止事項、停止條件 | `guard.py` | 任務 / 動作 → 放行或拒絕 | 繞過 guard = 未授權執行 |
-| **session inject** | 新 session 啟動時把 RULES 注入上下文 | `inject_rules.py` | `RULES.md` + 目標檔 → 冪等注入、sha256 標記 | session 不知道規則、重複注入 |
+| **session inject** | 新 session 啟動時把 RULES 注入上下文 | `session_start.py` / `inject_rules.py` | `RULES.md` + 目標檔 → 冪等注入、sha256 標記 | session 不知道規則、重複注入 |
 | **queue** | 工單排隊與互斥鎖，避免重複執行 | `queue_lock.py` | 任務 → 取鎖 / 等待 / 釋放 | 同一工單被跑兩次、互相覆寫 |
 | **policy** | 機器可讀的政策設定 | `policy.yaml` | 必填檔案、禁止動作、停止上限 → guard / preflight 讀取 | 規則只在文字裡，程式無法檢查 |
 | **preflight** | 執行前檢查（起飛前清單） | `preflight.py`（見下方現況） | 任務 + 環境 → PASS / BLOCKED | 缺檔案、缺權限還硬跑，中途才爆 |
@@ -74,7 +74,7 @@ sequenceDiagram
 - 執行期檢查：必填欄位、禁止動作、停止條件（例如重試上限）是否被違反。
 - guard 說不行就是不行：只能改道或回報，不得繞過、不得先做再說。
 
-### session inject（`inject_rules.py`）
+### session inject（`session_start.py` / `inject_rules.py`）
 - 新 session 啟動時，把 `RULES.md` 冪等注入目標上下文；重跑不會重複貼上。
 - 以 sha256 標記版本，規則改了能偵測到「注入的是舊版」。
 
@@ -100,10 +100,10 @@ sequenceDiagram
 | `inject_rules.py` | ✅ 在 repo |
 | `queue_lock.py` | ✅ 在 repo |
 | `policy.yaml` | ✅ 在 repo |
-| `session_start.py` | ⚠️ `RULES.md` / `policy.yaml` 有引用，repo 尚無此檔 |
+| `session_start.py` | ✅ 在 repo |
 | `preflight.py` | ⚠️ `RULES.md` / `policy.yaml` 有引用，repo 尚無此檔 |
 
-> 上圖的 session / preflight 流程依 `RULES.md` 與 `policy.yaml` 的引用繪製；補上 `session_start.py`、`preflight.py` 後，本表改為 ✅。
+> 上圖的 preflight 流程依 `RULES.md` 與 `policy.yaml` 的引用繪製；補上 `preflight.py` 後，本表改為 ✅。
 
 ## 6. 停止規則（STOP）
 
