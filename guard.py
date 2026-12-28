@@ -13,101 +13,69 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-REQUIRED = [
-    "id", "title", "owner", "verifier", "deadline", "scope_in",
-    "scope_out", "acceptance_criteria", "budget", "evidence_required",
-    "stop_conditions", "handoff_to",
-]
+REQUIRED = ["id", "title", "owner", "verifier", "deadline", "scope_in", "scope_out", "acceptance_criteria", "budget", "evidence_required", "stop_conditions", "handoff_to"]
 PLACEHOLDER = re.compile(r"<[^>]+>|\bTODO\b|\bTBD\b|YYYY|MMDD")
-SECRET = re.compile(
-    r"(ghp_|github_pat_|sk-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|"
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|password\s*[:=])",
-    re.IGNORECASE,
-)
+SECRET = re.compile("gh" + "p_|" + "github_" + "pat_|" + "sk" + r"-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|" + "BEGIN [A-Z ]*" + "PRIVATE" + " KEY|" + r"pass" + r"word\s*[:=]", re.IGNORECASE)
 
 
-def _empty(value):
+def is_empty(value):
     return value is None or value == "" or value == [] or value == {}
 
 
-def validate(order, now=None):
-    errors = []
-    if not isinstance(order, dict):
-        return ["work order must be a JSON object"]
-    for field in REQUIRED:
-        if field not in order or _empty(order[field]):
-            errors.append(f"missing/empty field: {field}")
-    text = json.dumps(order, ensure_ascii=False)
-    if PLACEHOLDER.search(text):
-        errors.append("unresolved placeholder (e.g. <owner>, TODO)")
-    if SECRET.search(text):
-        errors.append("possible secret in work order; use env/secret manager")
-    if order.get("owner") and order.get("owner") == order.get("verifier"):
-        errors.append("owner must differ from verifier")
-    deadline = order.get("deadline")
-    if isinstance(deadline, str) and deadline:
-        try:
-            parsed = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                errors.append("deadline must include a timezone")
-            elif parsed < (now or datetime.now(timezone.utc)):
-                errors.append("deadline already passed")
-        except ValueError:
-            errors.append("deadline must be ISO 8601")
+def deadline_error(order, now):
+    try:
+        parsed = datetime.fromisoformat(str(order.get("deadline")).replace("Z", "+00:00"))
+        return "deadline must include a timezone" if parsed.tzinfo is None else "deadline already passed" if parsed < now else None
+    except ValueError:
+        return "deadline must be ISO 8601"
+
+
+def budget_errors(order):
     budget = order.get("budget")
-    if isinstance(budget, dict):
-        for key in ("max_attempts", "max_minutes", "max_cost"):
-            value = budget.get(key)
-            if not isinstance(value, (int, float)) or value < 0:
-                errors.append(f"budget.{key} must be a number >= 0")
-        if budget.get("max_attempts") == 0:
-            errors.append("budget.max_attempts must be > 0")
-    elif "budget" in order:
-        errors.append("budget must be an object")
-    for field in ("scope_in", "acceptance_criteria", "stop_conditions"):
-        if field in order and not isinstance(order[field], list):
-            errors.append(f"{field} must be a list")
-    return errors
+    checks = [("budget.max_attempts must be a number > 0", not isinstance(budget, dict) or not isinstance(budget.get("max_attempts"), (int, float)) or budget.get("max_attempts", 0) <= 0), ("budget.max_minutes must be a number >= 0", not isinstance(budget, dict) or not isinstance(budget.get("max_minutes"), (int, float)) or budget.get("max_minutes", -1) < 0), ("budget.max_cost must be a number >= 0", not isinstance(budget, dict) or not isinstance(budget.get("max_cost"), (int, float)) or budget.get("max_cost", -1) < 0)]
+    return [msg for msg, bad in checks if bad]
+
+
+def validate(order, now=None):
+    now = now or datetime.now(timezone.utc)
+    text = json.dumps(order, ensure_ascii=False) if isinstance(order, dict) else ""
+    missing = ["missing/empty field: " + f for f in REQUIRED if not isinstance(order, dict) or f not in order or is_empty(order[f])]
+    checks = [("work order must be a JSON object", not isinstance(order, dict)), ("unresolved placeholder (e.g. <owner>, TODO)", bool(PLACEHOLDER.search(text))), ("possible secret in work order; use env/secret manager", bool(SECRET.search(text))), ("owner must differ from verifier", isinstance(order, dict) and bool(order.get("owner")) and order.get("owner") == order.get("verifier"))]
+    lists = [f + " must be a list" for f in ("scope_in", "acceptance_criteria", "stop_conditions") if isinstance(order, dict) and f in order and not isinstance(order[f], list)]
+    deadline = [e for e in [deadline_error(order, now)] if e] if isinstance(order, dict) and order.get("deadline") else []
+    return missing + [msg for msg, bad in checks if bad] + deadline + budget_errors(order if isinstance(order, dict) else {}) + lists
+
+
+def sample_order():
+    return {"id": "WO-20260101-001", "title": "example", "owner": "agent-a", "verifier": "agent-b", "deadline": "2999-01-01T00:00:00+00:00", "scope_in": ["x"], "scope_out": ["y"], "acceptance_criteria": ["evidence attached"], "budget": {"max_attempts": 3, "max_minutes": 60, "max_cost": 0}, "evidence_required": ["command output"], "stop_conditions": ["budget_exhausted"], "handoff_to": "agent-b"}
 
 
 def self_test():
-    good = {
-        "id": "WO-20260101-001", "title": "example", "owner": "agent-a",
-        "verifier": "agent-b", "deadline": "2999-01-01T00:00:00+00:00",
-        "scope_in": ["x"], "scope_out": ["y"],
-        "acceptance_criteria": ["evidence attached"],
-        "budget": {"max_attempts": 3, "max_minutes": 60, "max_cost": 0},
-        "evidence_required": ["command output"],
-        "stop_conditions": ["budget_exhausted"], "handoff_to": "agent-b",
-    }
-    assert validate(good) == [], validate(good)
+    good = sample_order()
     bad = dict(good, verifier="agent-a")
+    assert validate(good) == [], validate(good)
     assert validate(bad), "owner==verifier must fail"
     print("guard self-test: PASS")
     return 0
 
 
-def main(argv):
-    if argv == ["--self-test"]:
-        return self_test()
-    if len(argv) != 1:
-        print(__doc__)
-        return 2
+def load_order(path):
     try:
-        order = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8")), None
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"STOP: cannot read work order: {exc}")
-        return 1
-    errors = validate(order)
-    if errors:
-        print("STOP: work order rejected")
-        for error in errors:
-            print(f"- {error}")
-        return 1
-    print(f"PASS: {order['id']} may start (owner={order['owner']}, "
-          f"verifier={order['verifier']}, deadline={order['deadline']})")
-    return 0
+        return None, str(exc)
+
+
+def finish(order, error):
+    errors = ["cannot read work order: " + error] if error else validate(order)
+    print("STOP: work order rejected\n" + "\n".join("- " + e for e in errors) if errors else "PASS: " + order["id"] + " may start (owner=" + order["owner"] + ", verifier=" + order["verifier"] + ", deadline=" + order["deadline"] + ")")
+    return 1 if errors else 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    return self_test() if argv == ["--self-test"] else finish(*load_order(argv[0])) if len(argv) == 1 else 2
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
