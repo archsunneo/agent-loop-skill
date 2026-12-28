@@ -115,3 +115,44 @@ flowchart LR
 ```
 
 - 不無限重試、不假裝完成：`DONE` 必須附證據，`STOP` 必須附 blocker。
+
+## 7. 關鍵字：agent loop、Claude Code 與工單閉環
+
+**agent-loop-skill** 是一個給 **Claude Code** 與其他 AI agent 使用的 **agent loop（代理迴圈）工單閉環** skill：把每件工作寫成工單（ticket），依「建單 → preflight 起飛前檢查 → queue 排隊取鎖 → 執行一步 → 驗證附證據 → DONE / STOP」循環推進，直到完成或明確停下。這就是 **工單閉環（closed-loop task tickets）**：沒有負責人、期限、證據與停止規則，就不算完成。
+
+適用情境：Claude Code 長任務、AI agent 自動化工作流（workflow automation）、多 session 接力、需要 guardrails 防止 agent 無限重試或假裝完成的專案。
+
+## 8. FAQ（常見問題）
+
+### 什麼是 agent loop？
+Agent loop 是 AI agent 反覆「觀察 → 決策 → 執行 → 驗證」的迴圈。本 skill 在迴圈外加一層工單閉環：每一步都要對應工單、負責人、期限與證據，避免迴圈空轉或失控。
+
+### 這個 skill 怎麼用在 Claude Code？
+把 `SKILL.md` 與 `RULES.md` 放進 Claude Code 可讀到的 skills / 專案目錄，session 啟動時由 `session_start.py` / `inject_rules.py` 冪等注入規則；之後每件工作先建工單、跑 `preflight.py`，`PASS` 才進 queue 執行。
+
+### 工單閉環和一般 TODO 清單有什麼不同？
+TODO 只有「要做什麼」；工單閉環還要求負責人、期限、驗收標準、完成證據與停止規則。`DONE` 必須附證據，`STOP` 必須附 blocker 與下一步等誰。
+
+### agent 卡住或驗證一直失敗怎麼辦？
+依停止規則：未達重試上限就修正後再跑一步；達上限或缺外部輸入就 `STOP` 回報，不無限重試、不繞過 `guard.py`。
+
+### `preflight.py` 現在有了嗎？
+有。`preflight.py` 已加入 repo（起飛前檢查：必填檔案、權限、停止條件、驗收標準）；第 5 節現況表中「尚無此檔」為舊查核記錄，以 repo 檔案清單為準。
+
+### 可以用在 Claude Code 以外的 agent 嗎？
+可以。規則本體是 Markdown（`RULES.md` / `SKILL.md`）加 Python 腳本與 `policy.yaml`，不綁特定模型；任何能讀檔、跑腳本的 AI agent 都能照工單閉環運作。
+
+## 9. Topics 說明
+
+本 repo 的 GitHub topics 與其意義：
+
+| Topic | 說明 |
+|---|---|
+| `agent-loop` | 核心概念：agent 迴圈的工單閉環運作方式 |
+| `claude-code` | 主要使用場景：Claude Code skill / 長任務 |
+| `ai-agents` | 適用對象：AI agents 自動化工作 |
+| `agent-skills` | 形式：可安裝、可注入的 agent skill |
+| `workflow-automation` | 用途：工作流自動化與多 session 接力 |
+| `guardrails` | 安全邊界：guard、preflight 與停止規則 |
+
+搜尋關鍵字：agent loop、Claude Code skill、工單閉環、closed-loop task tickets、AI agent guardrails、agent workflow automation。
